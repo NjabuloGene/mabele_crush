@@ -1,10 +1,17 @@
 import * as Haptics from 'expo-haptics';
 import React, { useMemo, useRef, useState } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import {
+  ImageBackground,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
+import { WOVEN_MAT_BACKGROUND } from '../assets/uiAssets';
 import { resolveMove, swapTiles } from '../engine/gameEngine';
 import { Grid, Position, ProduceType, Tile } from '../engine/types';
+import { THEME } from '../theme/theme';
 import { TileItem } from './TileItem';
 
 interface GameBoardProps {
@@ -18,8 +25,8 @@ interface GameBoardProps {
   disabled?: boolean;
 }
 
-const BOARD_PADDING = 8;
-const MAX_BOARD_WIDTH = Math.min(Dimensions.get('window').width - 24, 420);
+const BOARD_PADDING = THEME.spacing.boardPadding;
+const CELL_GAP = THEME.spacing.cellGap;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -46,9 +53,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onMoveUsed,
   disabled = false,
 }) => {
+  const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const rows = grid.length;
   const cols = grid[0]?.length ?? 8;
-  const tileSize = Math.floor((MAX_BOARD_WIDTH - BOARD_PADDING * 2) / cols);
+  const availableBoardEdge = Math.min(
+    viewportWidth - 24,
+    viewportHeight - 180,
+    420
+  );
+  const tileSize = Math.max(
+    1,
+    Math.floor((availableBoardEdge - BOARD_PADDING * 2) / cols)
+  );
   const boardWidth = tileSize * cols + BOARD_PADDING * 2;
   const boardHeight = tileSize * rows + BOARD_PADDING * 2;
 
@@ -167,6 +183,31 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           { width: boardWidth, height: boardHeight, padding: BOARD_PADDING },
         ]}
       >
+        {WOVEN_MAT_BACKGROUND ? (
+          <ImageBackground
+            source={WOVEN_MAT_BACKGROUND}
+            resizeMode="cover"
+            imageStyle={styles.matImage}
+            style={[
+              styles.matBackground,
+              { width: boardWidth, height: boardHeight },
+            ]}
+          />
+        ) : null}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.weaveStripeTop,
+            { width: boardWidth - 12 },
+          ]}
+        />
+        <View
+          pointerEvents="none"
+          style={[
+            styles.weaveStripeBottom,
+            { width: boardWidth - 12 },
+          ]}
+        />
         <View style={styles.cellBackgroundLayer}>
           {Array.from({ length: rows }).map((_, r) => (
             <View key={`row_${r}`} style={styles.cellRow}>
@@ -175,14 +216,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   key={`cell_${r}_${c}`}
                   style={[
                     styles.cellSlot,
+                    grid[r]?.[c] === undefined
+                      ? styles.cellCutout
+                      : grid[r][c] !== null && styles.cellSlotActive,
                     {
-                      width: tileSize - 2,
-                      height: tileSize - 2,
-                      margin: 1,
-                      backgroundColor:
-                        (r + c) % 2 === 0
-                          ? 'rgba(255, 248, 231, 0.14)'
-                          : 'rgba(255, 248, 231, 0.07)',
+                      width: tileSize - CELL_GAP,
+                      height: tileSize - CELL_GAP,
+                      margin: CELL_GAP / 2,
                     },
                   ]}
                 />
@@ -203,15 +243,41 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
 const styles = StyleSheet.create({
   boardFrame: {
-    backgroundColor: '#4E342E',
-    borderRadius: 20,
+    backgroundColor: THEME.colors.matBase,
+    borderRadius: THEME.radii.matFrame,
     borderWidth: 3,
-    borderColor: '#8D6E63',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 8,
+    borderColor: THEME.colors.matBorder,
+    ...THEME.shadows.card,
+  },
+  matBackground: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    borderRadius: THEME.radii.matFrame - 3,
+    overflow: 'hidden',
+  },
+  matImage: {
+    opacity: 0.78,
+  },
+  weaveStripeTop: {
+    position: 'absolute',
+    top: 4,
+    left: 6,
+    height: 2,
+    backgroundColor: THEME.colors.matWeaveDark,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.matInnerShadow,
+    opacity: 0.32,
+  },
+  weaveStripeBottom: {
+    position: 'absolute',
+    bottom: 4,
+    left: 6,
+    height: 2,
+    backgroundColor: THEME.colors.matWeaveDark,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.colors.matInnerShadow,
+    opacity: 0.32,
   },
   cellBackgroundLayer: {
     position: 'absolute',
@@ -222,6 +288,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   cellSlot: {
-    borderRadius: 10,
+    backgroundColor: THEME.colors.cellFill,
+    borderColor: THEME.colors.cellBorder,
+    borderWidth: 1.5,
+    borderRadius: THEME.radii.cell,
+  },
+  cellSlotActive: {
+    backgroundColor: THEME.colors.cellFillActive,
+  },
+  cellCutout: {
+    backgroundColor: 'transparent',
+    borderColor: 'transparent',
   },
 });
