@@ -1,6 +1,9 @@
 {
   "expo": {
     "name": "Mabele Crush",
-    "slug": "mabele-crush"
+    "slug": "mabele-crush",
+    "plugins": [
+      "expo-audio"
+    ]
   }
 }

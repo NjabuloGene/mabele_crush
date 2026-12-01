@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ImageBackground,
+  Platform,
   Pressable,
   SafeAreaView,
   StatusBar,
@@ -9,13 +10,21 @@ import {
   View,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { setMuted as setAudioMuted, stopBgm } from './src/audio/soundManager';
 import { ASSET_MAP } from './src/assets/assetMap';
-import { SAVANNAH_BACKGROUND } from './src/assets/uiAssets';
 import { GameBoard } from './src/components/GameBoard';
 import { LEVELS } from './src/config/levels';
 import { createInitialGrid } from './src/engine/gameEngine';
-import { Grid, ProduceType } from './src/engine/types';
+import { Grid, PowerUpType, ProduceType } from './src/engine/types';
 import { THEME } from './src/theme/theme';
+
+type TestPowerUpType = Exclude<PowerUpType, 'none'>;
+
+const TEST_POWER_UPS: TestPowerUpType[] = [
+  'line_horizontal',
+  'juice_bottle',
+  'clay_pot',
+];
 
 export default function App() {
   const [levelIndex, setLevelIndex] = useState(0);
@@ -25,6 +34,13 @@ export default function App() {
   const [score, setScore] = useState(0);
   const [movesLeft, setMovesLeft] = useState(currentLevel.movesLimit);
   const [collected, setCollected] = useState<Partial<Record<ProduceType, number>>>({});
+  const [isMuted, setIsMuted] = useState(false);
+  const [autoPlay, setAutoPlay] = useState(false);
+  const [stepRequestId, setStepRequestId] = useState(0);
+  const [debugPowerUpRequest, setDebugPowerUpRequest] = useState<{
+    requestId: number;
+    powerUp: TestPowerUpType;
+  } | null>(null);
 
   const startLevel = (index: number) => {
     const safeIndex = index % LEVELS.length;
@@ -58,17 +74,24 @@ export default function App() {
   }, [score, collected, currentLevel]);
 
   const isGameOver = !isLevelWon && movesLeft <= 0;
+  const isBoardDisabled = isLevelWon || isGameOver;
+
+  useEffect(() => () => stopBgm(), []);
+
+  const toggleAudio = () => {
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    setAudioMuted(nextMuted);
+  };
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ImageBackground
+        source={require('./assets/ui/savannah.jpg')}
+        resizeMode="cover"
+        style={styles.backdrop}
+      />
       <SafeAreaView style={styles.container}>
-        {SAVANNAH_BACKGROUND ? (
-          <ImageBackground
-            source={SAVANNAH_BACKGROUND}
-            resizeMode="cover"
-            style={styles.backdrop}
-          />
-        ) : null}
         <View pointerEvents="none" style={styles.warmOverlay} />
         <View pointerEvents="none" style={styles.vignette} />
         <StatusBar barStyle="light-content" />
@@ -79,15 +102,28 @@ export default function App() {
             <Text style={styles.levelBadge}>
               LEVEL {currentLevel.levelNumber} • {currentLevel.title.toUpperCase()}
             </Text>
-            <Pressable
-              style={styles.settingsButton}
-              accessibilityRole="button"
-              accessibilityLabel="Settings"
-            >
-              <Text style={styles.settingsIcon}>⚙</Text>
-            </Pressable>
+            <View style={styles.headerActions}>
+              <Pressable
+                style={styles.settingsButton}
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+              >
+                <Text style={styles.settingsIcon}>⚙</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.settingsButton, isMuted && styles.audioMutedButton]}
+                accessibilityRole="button"
+                accessibilityLabel={isMuted ? 'Unmute audio' : 'Mute audio'}
+                accessibilityState={{ selected: !isMuted }}
+                onPress={toggleAudio}
+              >
+                <Text style={styles.settingsIcon}>{isMuted ? '🔇' : '🔊'}</Text>
+              </Pressable>
+            </View>
           </View>
-          <Text style={styles.titleText}>MABELE CRUSH</Text>
+          <View style={styles.titleCrest}>
+            <Text style={styles.titleText}>MABELE CRUSH</Text>
+          </View>
         </View>
 
         {/* Score & Moves HUD */}
@@ -134,14 +170,79 @@ export default function App() {
                     ]}
                   />
                   <Text style={styles.targetName}>{info.label}</Text>
-                  <Text style={[styles.targetCount, done && styles.targetDone]}>
-                    {done ? '✓' : `${have}/${required}`}
-                  </Text>
+                  <View
+                    style={[
+                      styles.targetCountBadge,
+                      done && styles.targetCountBadgeDone,
+                    ]}
+                  >
+                    <Text style={[styles.targetCount, done && styles.targetDone]}>
+                      {done ? '✓' : `${have}/${required}`}
+                    </Text>
+                  </View>
                 </View>
               );
             }
           )}
         </View>
+
+        {Platform.OS === 'web' && (
+          <View style={styles.devToolbar}>
+            <Pressable
+              style={[
+                styles.devButton,
+                autoPlay && styles.devButtonActive,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Auto play ${autoPlay ? 'on' : 'off'}`}
+              accessibilityState={{ selected: autoPlay }}
+              onPress={() => setAutoPlay((active) => !active)}
+            >
+              <Text style={styles.devButtonText}>AUTO PLAY</Text>
+            </Pressable>
+            <Pressable
+              style={[
+                styles.devButton,
+                isBoardDisabled && styles.devButtonDisabled,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Step one valid move"
+              disabled={isBoardDisabled}
+              onPress={() => setStepRequestId((requestId) => requestId + 1)}
+            >
+              <Text style={styles.devButtonText}>STEP</Text>
+            </Pressable>
+            <Pressable
+              style={[
+                styles.devButton,
+                isBoardDisabled && styles.devButtonDisabled,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Spawn a test power-up"
+              disabled={isBoardDisabled}
+              onPress={() =>
+                setDebugPowerUpRequest((previous) => {
+                  const requestId = (previous?.requestId ?? 0) + 1;
+                  return {
+                    requestId,
+                    powerUp:
+                      TEST_POWER_UPS[(requestId - 1) % TEST_POWER_UPS.length],
+                  };
+                })
+              }
+            >
+              <Text style={styles.devButtonText}>SPAWN POWERUP</Text>
+            </Pressable>
+            <Pressable
+              style={styles.devButton}
+              accessibilityRole="button"
+              accessibilityLabel="Add ten moves"
+              onPress={() => setMovesLeft((moves) => moves + 10)}
+            >
+              <Text style={styles.devButtonText}>+10 MOVES</Text>
+            </Pressable>
+          </View>
+        )}
 
         {/* Playable Match-3 Board */}
         <GameBoard
@@ -149,7 +250,12 @@ export default function App() {
           onGridChange={setGrid}
           onStepResolved={handleStepResolved}
           onMoveUsed={() => setMovesLeft((prev) => Math.max(0, prev - 1))}
-          disabled={isLevelWon || isGameOver}
+          disabled={isBoardDisabled}
+          autoPlay={Platform.OS === 'web' && autoPlay}
+          stepRequestId={Platform.OS === 'web' ? stepRequestId : undefined}
+          debugPowerUpRequest={
+            Platform.OS === 'web' ? debugPowerUpRequest : null
+          }
         />
 
         {/* Victory or Out-of-Moves Banner */}
@@ -182,12 +288,6 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    width: '100%',
-    minHeight: '100%',
-    backgroundColor: THEME.colors.savannahHorizon,
-  },
   container: {
     flex: 1,
     width: '100%',
@@ -195,7 +295,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
-    backgroundColor: THEME.colors.savannahHorizon,
+    backgroundColor: 'rgba(255, 245, 224, 0.22)',
   },
   backdrop: {
     position: 'absolute',
@@ -234,6 +334,11 @@ const styles = StyleSheet.create({
     width: '100%',
     marginBottom: 4,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   levelBadge: {
     color: THEME.colors.textDark,
     backgroundColor: THEME.colors.textCream,
@@ -261,6 +366,23 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
   },
+  audioMutedButton: {
+    backgroundColor: THEME.colors.clayPotBg,
+    borderColor: THEME.colors.clayPotRim,
+  },
+  titleCrest: {
+    marginTop: 3,
+    paddingVertical: 3,
+    paddingHorizontal: 16,
+    backgroundColor: THEME.colors.woodPlankBg,
+    borderWidth: 2,
+    borderColor: THEME.colors.woodPlankBorder,
+    borderTopColor: THEME.colors.woodInnerHighlight,
+    borderBottomWidth: 5,
+    borderBottomColor: THEME.colors.barkBorder,
+    borderRadius: THEME.radii.woodPlank,
+    ...THEME.shadows.carved,
+  },
   titleText: {
     color: THEME.colors.textGold,
     fontSize: 29,
@@ -268,7 +390,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     textShadowColor: THEME.colors.textDark,
     textShadowOffset: { width: 1, height: 2 },
-    textShadowRadius: 2,
+    textShadowRadius: 5,
   },
   hudRow: {
     flexDirection: 'row',
@@ -283,7 +405,10 @@ const styles = StyleSheet.create({
     paddingVertical: THEME.spacing.hudPaddingV,
     paddingHorizontal: THEME.spacing.hudPaddingH,
     alignItems: 'center',
-    borderWidth: 2,
+    borderWidth: 3,
+    borderTopColor: THEME.colors.woodInnerHighlight,
+    borderBottomWidth: 5,
+    borderBottomColor: THEME.colors.barkBorder,
     ...THEME.shadows.subtle,
   },
   scoreCard: {
@@ -317,10 +442,16 @@ const styles = StyleSheet.create({
   resetButton: {
     backgroundColor: THEME.colors.woodPlankHighlight,
     borderRadius: 14,
+    borderWidth: 3,
+    borderColor: THEME.colors.woodPlankBorder,
+    borderTopColor: THEME.colors.woodInnerHighlight,
+    borderBottomWidth: 5,
+    borderBottomColor: THEME.colors.barkBorder,
     paddingVertical: 14,
     paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    ...THEME.shadows.subtle,
   },
   resetText: {
     color: THEME.colors.textCream,
@@ -335,6 +466,36 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     maxWidth: 420,
   },
+  devToolbar: {
+    flexDirection: 'row',
+    gap: 5,
+    width: '100%',
+    maxWidth: 420,
+    marginBottom: 8,
+  },
+  devButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: THEME.colors.woodPlankBg,
+    borderWidth: 1,
+    borderColor: THEME.colors.woodPlankHighlight,
+    borderRadius: 9,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+  },
+  devButtonActive: {
+    backgroundColor: THEME.colors.accentProtea,
+  },
+  devButtonDisabled: {
+    opacity: 0.45,
+  },
+  devButtonText: {
+    color: THEME.colors.textCream,
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.2,
+  },
   targetPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -342,8 +503,11 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     paddingHorizontal: 8,
     borderRadius: 20,
-    borderWidth: 1.5,
+    borderWidth: 2.5,
+    borderBottomWidth: 3,
+    borderBottomColor: THEME.colors.barkBorder,
     gap: 5,
+    ...THEME.shadows.subtle,
   },
   targetDot: {
     width: 10,
@@ -355,13 +519,27 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
+  targetCountBadge: {
+    minWidth: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 7,
+    backgroundColor: 'rgba(255, 227, 159, 0.16)',
+  },
+  targetCountBadgeDone: {
+    backgroundColor: THEME.colors.accentGreen,
+    borderWidth: 1,
+    borderColor: THEME.colors.textCream,
+  },
   targetCount: {
     color: THEME.colors.textGold,
     fontSize: 11,
     fontWeight: '900',
   },
   targetDone: {
-    color: '#81C784',
+    color: THEME.colors.textCream,
   },
   banner: {
     marginTop: 14,

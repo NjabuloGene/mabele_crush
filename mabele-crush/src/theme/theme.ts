@@ -22,6 +22,8 @@ export const THEME = {
     woodPlankBg: '#8B5A2B',
     woodPlankHighlight: '#A9713B',
     woodPlankBorder: '#4A2E14',
+    barkBorder: '#3B2313',
+    woodInnerHighlight: '#D59A57',
     clayPotBg: '#A64B2A',
     clayPotRim: '#C8643B',
     clayPotBorder: '#5E2612',
@@ -56,6 +58,13 @@ export const THEME = {
       shadowOpacity: 0.28,
       shadowRadius: 6,
       elevation: 5,
+    },
+    carved: {
+      shadowColor: '#2E1A0C',
+      shadowOffset: { width: 0, height: 7 },
+      shadowOpacity: 0.4,
+      shadowRadius: 8,
+      elevation: 8,
     },
     subtle: {
       shadowColor: '#3E2817',

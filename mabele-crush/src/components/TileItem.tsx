@@ -3,27 +3,70 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
+  withRepeat,
   withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { ASSET_MAP } from '../assets/assetMap';
-import { Tile } from '../engine/types';
+import { PowerUpType, Tile } from '../engine/types';
+import { THEME } from '../theme/theme';
 
 interface TileItemProps {
   tile: Tile;
   size: number;
 }
 
+type ActivePowerUp = Exclude<PowerUpType, 'none'>;
+
+/** Display identity for each power-up: Salt Shaker, Protea Flower, Clay Pot. */
+const POWER_UP_VISUAL: Record<
+  ActivePowerUp,
+  { icon: string; tag: string; border: string; background?: string; useSprite: boolean }
+> = {
+  line_horizontal: {
+    icon: '🧂',
+    tag: 'SALT ↔',
+    border: THEME.colors.accentSalt,
+    useSprite: true,
+  },
+  line_vertical: {
+    icon: '🧂',
+    tag: 'SALT ↕',
+    border: THEME.colors.accentSalt,
+    useSprite: true,
+  },
+  juice_bottle: {
+    icon: '🌺',
+    tag: 'PROTEA',
+    border: THEME.colors.accentProtea,
+    background: THEME.colors.textDark,
+    useSprite: false,
+  },
+  clay_pot: {
+    icon: '🏺',
+    tag: 'POT',
+    border: THEME.colors.clayPotRim,
+    background: THEME.colors.clayPotBg,
+    useSprite: false,
+  },
+};
+
 export const TileItem: React.FC<TileItemProps> = ({ tile, size }) => {
   const spriteSet = ASSET_MAP[tile.type];
   const innerSize = size - 6;
+  const isPowerUp = tile.powerUp !== 'none';
+  const visual = isPowerUp ? POWER_UP_VISUAL[tile.powerUp as ActivePowerUp] : null;
 
   const translateX = useSharedValue(tile.col * size);
   const translateY = useSharedValue(tile.row * size);
   const splitProgress = useSharedValue(0);
   const juiceScale = useSharedValue(1);
   const entryScale = useSharedValue(0.6);
+  const popScale = useSharedValue(1);
+  const popOpacity = useSharedValue(1);
+  const pulse = useSharedValue(1);
 
   useEffect(() => {
     entryScale.value = withSpring(1, { damping: 14, stiffness: 180 });
@@ -43,22 +86,51 @@ export const TileItem: React.FC<TileItemProps> = ({ tile, size }) => {
   useEffect(() => {
     if (tile.state === 'splitting') {
       splitProgress.value = withTiming(1, { duration: 260 });
+      // Quick pop: bounce up, then shrink while fading out.
+      popScale.value = withSequence(
+        withTiming(1.22, { duration: 90 }),
+        withTiming(0.7, { duration: 180 })
+      );
+      popOpacity.value = withDelay(110, withTiming(0, { duration: 170 }));
     } else if (tile.state === 'juicing') {
       juiceScale.value = withSequence(
         withTiming(1.35, { duration: 130 }),
         withTiming(0, { duration: 140 })
       );
+      popOpacity.value = withDelay(150, withTiming(0, { duration: 120 }));
     } else {
       splitProgress.value = 0;
       juiceScale.value = 1;
+      popScale.value = 1;
+      popOpacity.value = 1;
     }
   }, [tile.state]);
 
+  // Idle power-ups breathe so they read as special and tappable.
+  useEffect(() => {
+    if (isPowerUp && tile.state === 'idle') {
+      pulse.value = withRepeat(
+        withSequence(
+          withTiming(1.07, { duration: 700 }),
+          withTiming(1, { duration: 700 })
+        ),
+        -1,
+        false
+      );
+    } else {
+      pulse.value = withTiming(1, { duration: 120 });
+    }
+  }, [isPowerUp, tile.state]);
+
   const containerStyle = useAnimatedStyle(() => ({
+    opacity: popOpacity.value,
     transform: [
       { translateX: translateX.value },
       { translateY: translateY.value },
-      { scale: entryScale.value * juiceScale.value },
+      {
+        scale:
+          entryScale.value * juiceScale.value * popScale.value * pulse.value,
+      },
     ],
   }));
 
@@ -85,7 +157,10 @@ export const TileItem: React.FC<TileItemProps> = ({ tile, size }) => {
     transform: [{ scale: 0.5 + splitProgress.value * 0.9 }],
   }));
 
-  const isPowerUp = tile.powerUp !== 'none';
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: 0.3 + (pulse.value - 1) * 6,
+    transform: [{ scale: 1 + (pulse.value - 1) * 2 }],
+  }));
 
   return (
     <Animated.View
@@ -153,42 +228,56 @@ export const TileItem: React.FC<TileItemProps> = ({ tile, size }) => {
             </Animated.View>
           </View>
         </View>
-      ) : isPowerUp ? (
-        <View
-          style={[
-            styles.powerUpCard,
-            {
-              width: innerSize,
-              height: innerSize,
-              borderColor:
-                tile.powerUp === 'juice_bottle' ? '#FFD54F' : '#FFFFFF',
-              backgroundColor:
-                tile.powerUp === 'juice_bottle'
-                  ? '#2B1B17'
-                  : spriteSet.fallbackColor,
-            },
-          ]}
-        >
-          {spriteSet.juice ? (
-            <Image
-              source={spriteSet.juice}
-              style={{ width: innerSize * 0.85, height: innerSize * 0.85 }}
-              resizeMode="contain"
-            />
-          ) : (
-            <>
-              <Text style={styles.powerUpIcon}>
-                {tile.powerUp === 'line_horizontal'
-                  ? '↔'
-                  : tile.powerUp === 'line_vertical'
-                  ? '↕'
-                  : '🧃'}
-              </Text>
-              <Text style={styles.powerUpTag} numberOfLines={1}>
-                {tile.powerUp === 'juice_bottle' ? 'PUNCH' : 'JUICE'}
-              </Text>
-            </>
-          )}
+      ) : visual ? (
+        <View style={[styles.centered, { width: innerSize, height: innerSize }]}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.powerUpGlow,
+              {
+                width: innerSize,
+                height: innerSize,
+                borderRadius: THEME.radii.cell + 8,
+                backgroundColor: visual.border,
+              },
+              glowStyle,
+            ]}
+          />
+          <View
+            style={[
+              styles.powerUpCard,
+              {
+                width: innerSize,
+                height: innerSize,
+                borderColor: visual.border,
+                backgroundColor: visual.background ?? spriteSet.fallbackColor,
+              },
+            ]}
+          >
+            {visual.useSprite && spriteSet.juice ? (
+              <>
+                <Image
+                  source={spriteSet.juice}
+                  style={{ width: innerSize * 0.72, height: innerSize * 0.72 }}
+                  resizeMode="contain"
+                />
+                <View style={styles.cornerBadge}>
+                  <Text style={styles.cornerBadgeIcon}>{visual.icon}</Text>
+                </View>
+              </>
+            ) : (
+              <>
+                <Text
+                  style={[styles.powerUpIcon, { fontSize: innerSize * 0.42 }]}
+                >
+                  {visual.icon}
+                </Text>
+                <Text style={styles.powerUpTag} numberOfLines={1}>
+                  {visual.tag}
+                </Text>
+              </>
+            )}
+          </View>
         </View>
       ) : (
         <View
@@ -255,18 +344,34 @@ const styles = StyleSheet.create({
     borderWidth: 2.5,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 5,
+    ...THEME.shadows.card,
+  },
+  powerUpGlow: {
+    position: 'absolute',
   },
   powerUpIcon: {
     color: '#FFF',
-    fontSize: 16,
     fontWeight: '900',
   },
   powerUpTag: {
-    color: '#FFF9C4',
+    color: THEME.colors.textGold,
     fontSize: 8,
     fontWeight: '900',
     letterSpacing: 0.5,
+  },
+  cornerBadge: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    backgroundColor: THEME.colors.textCream,
+    borderRadius: 10,
+    paddingHorizontal: 3,
+    paddingVertical: 1,
+    borderWidth: 1,
+    borderColor: THEME.colors.matBorder,
+  },
+  cornerBadgeIcon: {
+    fontSize: 11,
   },
   halvesRow: {
     flexDirection: 'row',

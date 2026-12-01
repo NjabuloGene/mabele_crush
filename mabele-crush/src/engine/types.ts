@@ -21,13 +21,25 @@ export type PowerUpType =
   | 'none'
   | 'line_horizontal'
   | 'line_vertical'
-  | 'juice_bottle';
+  | 'juice_bottle'
+  | 'clay_pot';
 
 export type TileState = 'idle' | 'splitting' | 'juicing';
 
 export interface Position {
   row: number;
   col: number;
+}
+
+export type PopEventKind = 'pop' | 'combo' | 'powerup';
+
+export interface PopEvent {
+  id: string;
+  row: number;
+  col: number;
+  label: string;
+  kind: PopEventKind;
+  wave: number;
 }
 
 export interface Tile {
@@ -56,6 +68,8 @@ export interface ResolutionStep {
   scoreEarned: number;
   clearedCounts: Partial<Record<ProduceType, number>>;
   triggeredPowerUps: Position[];
+  wave: number;
+  popEvents: PopEvent[];
 }
 
 export interface MoveResult {
@@ -63,4 +77,5 @@ export interface MoveResult {
   steps: ResolutionStep[];
   finalGrid: Grid;
   totalScore: number;
+  shuffled?: boolean;
 }
